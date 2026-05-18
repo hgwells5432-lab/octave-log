@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""octave status -- show all jobs"""
+
+import json
+import os
+from datetime import datetime, timezone
+
+OCTAVE_DIR = os.path.expanduser("~/octave-log")
+JOBS_DIR = os.path.join(OCTAVE_DIR, "jobs")
+
+STATUS_COLORS = {
+    "queued":    "\033[33m",  # yellow
+    "running":   "\033[34m",  # blue
+    "done":      "\033[32m",  # green
+    "failed":    "\033[31m",  # red
+    "cancelled": "\033[90m",  # grey
+}
+RESET = "\033[0m"
+
+
+def age(ts):
+    if not ts:
+        return "-"
+    dt = datetime.fromisoformat(ts)
+    secs = int((datetime.now(timezone.utc) - dt).total_seconds())
+    if secs < 60:
+        return f"{secs}s"
+    if secs < 3600:
+        return f"{secs // 60}m"
+    return f"{secs // 3600}h"
+
+
+def main():
+    if not os.path.isdir(JOBS_DIR):
+        print("no jobs yet")
+        return
+
+    jobs = []
+    for job_id in sorted(os.listdir(JOBS_DIR)):
+        job_file = os.path.join(JOBS_DIR, job_id, "job.json")
+        if not os.path.exists(job_file):
+            continue
+        with open(job_file) as f:
+            jobs.append(json.load(f))
+
+    if not jobs:
+        print("no jobs yet")
+        return
+
+    print(f"{'ID':<32} {'STATUS':<10} {'AGE':<6} NAME")
+    print("-" * 70)
+    for j in reversed(jobs):
+        status = j["status"]
+        color = STATUS_COLORS.get(status, "")
+        ts = j.get("started_at") or j.get("submitted_at")
+        print(f"{j['id']:<32} {color}{status:<10}{RESET} {age(ts):<6} {j['name']}")
+
+
+if __name__ == "__main__":
+    main()

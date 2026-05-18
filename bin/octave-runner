@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""octave runner -- watches the queue and executes jobs one at a time"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+
+OCTAVE_DIR = os.path.expanduser("~/octave-log")
+QUEUE_DIR = os.path.join(OCTAVE_DIR, "queue")
+RUN_DIR = os.path.join(OCTAVE_DIR, "run")
+DONE_DIR = os.path.join(OCTAVE_DIR, "done")
+POLL_INTERVAL = 2  # seconds
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def update_job(job_dir, **fields):
+    job_file = os.path.join(job_dir, "job.json")
+    with open(job_file) as f:
+        job = json.load(f)
+    job.update(fields)
+    with open(job_file, "w") as f:
+        json.dump(job, f, indent=2)
+    return job
+
+
+def next_queued():
+    if not os.path.isdir(QUEUE_DIR):
+        return None
+    entries = sorted(os.listdir(QUEUE_DIR))
+    return entries[0] if entries else None
+
+
+def run_job(job_id):
+    job_dir = os.path.join(OCTAVE_DIR, "jobs", job_id)
+    job_file = os.path.join(job_dir, "job.json")
+
+    with open(job_file) as f:
+        job = json.load(f)
+
+    print(f"[runner] starting {job_id}: {job['name']}", flush=True)
+
+    # move queue → run
+    queue_link = os.path.join(QUEUE_DIR, job_id)
+    run_link = os.path.join(RUN_DIR, job_id)
+    os.rename(queue_link, run_link)
+
+    update_job(job_dir, status="running", started_at=now())
+
+    stdout_path = os.path.join(job_dir, "stdout.log")
+    stderr_path = os.path.join(job_dir, "stderr.log")
+
+    with open(stdout_path, "w") as out, open(stderr_path, "w") as err:
+        proc = subprocess.Popen(
+            job["command"],
+            shell=True,
+            stdout=out,
+            stderr=err,
+        )
+        proc.wait()
+
+    exit_code = proc.returncode
+    status = "done" if exit_code == 0 else "failed"
+
+    update_job(job_dir, status=status, finished_at=now(), exit_code=exit_code)
+
+    # move run → done
+    done_link = os.path.join(DONE_DIR, job_id)
+    os.rename(run_link, done_link)
+
+    print(f"[runner] {status} {job_id} (exit {exit_code})", flush=True)
+    notify(job, status)
+
+
+def notify(job, status):
+    icon = "✅" if status == "done" else "❌"
+    msg = f"{icon} octave-log: {job['name']} {status}"
+    os.system(f'notify-send "octave-log" "{icon} {job[\"name\"]} {status}" 2>/dev/null || true')
+    print(f"[runner] notify: {msg}", flush=True)
+
+
+def main():
+    os.makedirs(QUEUE_DIR, exist_ok=True)
+    os.makedirs(RUN_DIR, exist_ok=True)
+    os.makedirs(DONE_DIR, exist_ok=True)
+
+    print("[runner] started, watching queue...", flush=True)
+    while True:
+        job_id = next_queued()
+        if job_id:
+            run_job(job_id)
+        else:
+            time.sleep(POLL_INTERVAL)
+
+
+if __name__ == "__main__":
+    main()
