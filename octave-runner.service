@@ -1,0 +1,14 @@
+[Unit]
+Description=octave-log job runner
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/home/alex/octave-log/bin/octave-runner
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target
