@@ -80,7 +80,8 @@ def run_job(job_id):
 def notify(job, status):
     icon = "✅" if status == "done" else "❌"
     msg = f"{icon} octave-log: {job['name']} {status}"
-    os.system(f'notify-send "octave-log" "{icon} {job[\"name\"]} {status}" 2>/dev/null || true')
+    name = job["name"]
+    os.system(f'notify-send "octave-log" "{icon} {name} {status}" 2>/dev/null || true')
     print(f"[runner] notify: {msg}", flush=True)
 
 
